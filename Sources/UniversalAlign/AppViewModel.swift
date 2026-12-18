@@ -85,6 +85,13 @@ final class AppViewModel: ObservableObject {
         apply(target: preset, recordUndo: true, savePreset: false)
     }
 
+    func applyPreview(fraction: CGFloat) {
+        let clamped = min(max(fraction, 0.0), 1.0)
+        self.lastFraction = clamped
+        let target = AlignmentTarget(side: side, anchor: anchor, localFraction: clamped)
+        apply(target: target, recordUndo: true, savePreset: true)
+    }
+
     func undo() {
         guard let previous = undoStack.last else { return }
         undoStack.removeLast()

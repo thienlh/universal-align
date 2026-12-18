@@ -85,80 +85,135 @@ private final class OverlayWindow: NSWindow {
 
 private final class OverlayHUDState: ObservableObject {
     @Published var target: AlignmentTarget
+    @Published var isVisible: Bool = false
 
     init(target: AlignmentTarget) {
         self.target = target
     }
 }
 
-private struct OverlayHUDView: View {
+/// Floating Liquid Glass HUD at the top of the screen + live tracking readout pill beside the crosshair.
+private struct OverlayGlassHUDView: View {
     @ObservedObject var state: OverlayHUDState
+    @Namespace private var hudNS
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "scope")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.cyan)
-                Text("Align guide with the **\(state.target.anchor.label.lowercased())** edge of your linked Mac")
-                    .font(.system(size: 14.5, weight: .medium))
-                Text(String(format: "%.1f%%", state.target.localFraction * 100.0))
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.cyan)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(.cyan.opacity(0.16)))
-            }
+        GeometryReader { geo in
+            let isRight = state.target.side == .right
+            let trackY = min(max(state.target.localFraction * geo.size.height, 44), geo.size.height - 44)
+            let pillOffsetY: CGFloat = trackY > 90 ? (trackY - 34) : (trackY + 34)
 
-            HStack(spacing: 12) {
-                keyHint("↑↓", "Nudge")
-                keyHint("←→", state.target.side.label)
-                keyHint("T C B", state.target.anchor.label)
-                keyHint("Click / ⏎", "Apply")
-                keyHint("Esc", "Cancel")
+            ZStack(alignment: .top) {
+                // Top floating Liquid Glass instruction & live readout cluster
+                glassContainer(spacing: 10) {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "scope")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.cyan)
+                            Text("Align guide with the **\(state.target.anchor.label.lowercased())** edge of your linked Mac")
+                                .font(.system(size: 14, weight: .medium))
+                            Text(String(format: "%.1f%%", state.target.localFraction * 100.0))
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.cyan)
+                                .contentTransition(.numericText(value: state.target.localFraction))
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .modifier(OverlayGlassCapsule(id: "hudMain", namespace: hudNS))
+
+                        HStack(spacing: 12) {
+                            keyHint("↑↓", "Nudge")
+                            keyHint("←→", state.target.side.label)
+                            keyHint("T C B", state.target.anchor.label)
+                            keyHint("Click / ⏎", "Apply")
+                            keyHint("Esc", "Cancel")
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .modifier(OverlayGlassCapsule(id: "hudKeys", namespace: hudNS))
+                    }
+                }
+                .padding(.top, 52)
+                .scaleEffect(state.isVisible ? 1.0 : 0.92)
+                .opacity(state.isVisible ? 1.0 : 0.0)
+                .animation(.spring(response: 0.34, dampingFraction: 0.8), value: state.isVisible)
+                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.target.side)
+                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.target.anchor)
+
+                // Live tracking Liquid Glass readout pill gliding beside the crosshair at the active screen edge
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.cyan)
+                        .frame(width: 6, height: 6)
+                    Text("\(state.target.anchor.label) · \(String(format: "%.1f%%", state.target.localFraction * 100.0))")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .contentTransition(.numericText(value: state.target.localFraction))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .modifier(OverlayGlassCapsule(id: "edgeBadge", namespace: hudNS))
+                .position(
+                    x: isRight ? (geo.size.width - 118) : 118,
+                    y: pillOffsetY
+                )
+                .opacity(state.isVisible ? 1.0 : 0.0)
+                .animation(.spring(response: 0.32, dampingFraction: 0.82), value: state.target.side)
             }
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 13)
-        .modifier(HUDGlassModifier())
+        .ignoresSafeArea()
     }
 
     private func keyHint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(key)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(.primary.opacity(0.9))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(.white.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(.primary.opacity(0.1))
                 )
             Text(label)
         }
     }
+
+    @ViewBuilder
+    private func glassContainer<Content: View>(spacing: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
 }
 
-private struct HUDGlassModifier: ViewModifier {
+private struct OverlayGlassCapsule: ViewModifier {
+    var id: String
+    var namespace: Namespace.ID
+
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: .rect(cornerRadius: 20, style: .continuous))
+            content
+                .glassEffect(.regular, in: .capsule)
+                .glassEffectID(id, in: namespace)
         } else {
             content
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(.white.opacity(0.2), lineWidth: 1)
-                )
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 0.75))
         }
     }
 }
 
 private final class CrosshairOverlayView: NSView {
     private let hudState: OverlayHUDState
-    private let hudHostingView: NSHostingView<OverlayHUDView>
+    private let hudHostingView: NSHostingView<OverlayGlassHUDView>
 
     var target: AlignmentTarget {
         didSet {
@@ -176,15 +231,16 @@ private final class CrosshairOverlayView: NSView {
     init(frame: NSRect, target: AlignmentTarget) {
         self.target = target
         self.hudState = OverlayHUDState(target: target)
-        self.hudHostingView = NSHostingView(rootView: OverlayHUDView(state: hudState))
+        self.hudHostingView = NSHostingView(rootView: OverlayGlassHUDView(state: hudState))
         super.init(frame: frame)
 
-        hudHostingView.translatesAutoresizingMaskIntoConstraints = false
+        hudHostingView.frame = bounds
+        hudHostingView.autoresizingMask = [.width, .height]
         addSubview(hudHostingView)
-        NSLayoutConstraint.activate([
-            hudHostingView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            hudHostingView.topAnchor.constraint(equalTo: topAnchor, constant: 64)
-        ])
+
+        DispatchQueue.main.async { [weak self] in
+            self?.hudState.isVisible = true
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -193,7 +249,6 @@ private final class CrosshairOverlayView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    // Ensure mouse clicks anywhere (even over the HUD) go straight to this overlay view.
     override func hitTest(_ point: NSPoint) -> NSView? {
         self
     }
@@ -275,8 +330,8 @@ private final class CrosshairOverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        // Subtle vignette dim so the physical display edge remains effortless to read.
-        NSColor.black.withAlphaComponent(0.14).setFill()
+        // Subtle dim so physical screen edge remains effortless to read.
+        NSColor.black.withAlphaComponent(0.12).setFill()
         bounds.fill()
 
         let y = bounds.height * (1.0 - target.localFraction)
@@ -287,7 +342,7 @@ private final class CrosshairOverlayView: NSView {
         // Soft glowing edge accent rail
         let stripWidth: CGFloat = 3.0
         let stripX = isRight ? bounds.maxX - stripWidth : bounds.minX
-        NSColor.systemCyan.withAlphaComponent(0.32).setFill()
+        NSColor.systemCyan.withAlphaComponent(0.34).setFill()
         NSRect(x: stripX, y: 0, width: stripWidth, height: bounds.height).fill()
 
         // Precision ruler ticks near the crosshair along the active screen edge
