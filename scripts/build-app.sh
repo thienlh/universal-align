@@ -39,6 +39,12 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$ROOT_DIR/.build/release/UniversalAlign" "$APP_DIR/Contents/MacOS/UniversalAlign"
 cp "$ICON_ICNS" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
+# Stamp the active macOS SDK version so macOS 26+ enables full native Liquid Glass chrome.
+SDK_VER="$(xcrun --show-sdk-version)"
+xcrun vtool -set-build-version macos 14.0 "$SDK_VER" -replace \
+    -output "$APP_DIR/Contents/MacOS/UniversalAlign" \
+    "$APP_DIR/Contents/MacOS/UniversalAlign"
+
 cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

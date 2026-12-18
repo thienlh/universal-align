@@ -8,16 +8,10 @@ struct UniversalAlignApp: App {
 
     var body: some Scene {
         Window("Universal Align", id: "main") {
-            if #available(macOS 15.0, *) {
-                ContentView(viewModel: viewModel)
-                    .containerBackground(.ultraThinMaterial, for: .window)
-            } else {
-                ContentView(viewModel: viewModel)
-                    .background(.ultraThinMaterial)
-            }
+            ContentView(viewModel: viewModel)
         }
         .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowToolbarStyle(.unified(showsTitle: true))
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
@@ -64,14 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
-            for window in NSApp.windows where window.title == "Universal Align" {
-                window.styleMask.insert(.fullSizeContentView)
-                window.isMovableByWindowBackground = true
-                window.titlebarAppearsTransparent = true
-                window.titleVisibility = .hidden
-            }
-        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
