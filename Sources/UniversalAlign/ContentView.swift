@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var viewModel: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var scrubFraction: CGFloat? = nil
     @State private var isScrubbing: Bool = false
@@ -314,9 +315,14 @@ struct ContentView: View {
     private var controlsCard: some View {
         VStack(spacing: 10) {
             HStack {
-                Label("Linked Mac", systemImage: "laptopcomputer")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Label {
+                    Text("Linked Mac")
+                        .foregroundStyle(.primary.opacity(0.9))
+                } icon: {
+                    Image(systemName: "laptopcomputer")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 12.5, weight: .medium))
                 Spacer()
                 Picker("Linked Mac", selection: $viewModel.side) {
                     ForEach(EdgeSide.allCases) { side in
@@ -332,9 +338,14 @@ struct ContentView: View {
                 .opacity(0.35)
 
             HStack {
-                Label("Match Edge", systemImage: "scope")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Label {
+                    Text("Match Edge")
+                        .foregroundStyle(.primary.opacity(0.9))
+                } icon: {
+                    Image(systemName: "scope")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 12.5, weight: .medium))
                 Spacer()
                 Picker("Match Edge", selection: $viewModel.anchor) {
                     ForEach(RemoteAnchor.allCases) { anchor in
@@ -363,6 +374,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Accessibility Required")
                     .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
                 Text("Allow once to adjust Displays → Arrange.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -380,7 +392,14 @@ struct ContentView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .modifier(GlassCardSurface(cornerRadius: 14, interactive: false, tint: .orange.opacity(0.14)))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.orange.opacity(colorScheme == .dark ? 0.14 : 0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.30 : 0.22), lineWidth: 0.75)
+        )
     }
 
     // MARK: - Saved Layouts Strip (Interactive Liquid Glass with live hover lift & preview)
