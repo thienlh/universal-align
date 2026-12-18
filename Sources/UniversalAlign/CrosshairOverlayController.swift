@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 @MainActor
 final class CrosshairOverlayController {
@@ -82,10 +83,87 @@ private final class OverlayWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
+private final class OverlayHUDState: ObservableObject {
+    @Published var target: AlignmentTarget
+
+    init(target: AlignmentTarget) {
+        self.target = target
+    }
+}
+
+private struct OverlayHUDView: View {
+    @ObservedObject var state: OverlayHUDState
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "scope")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.cyan)
+                Text("Align guide with the **\(state.target.anchor.label.lowercased())** edge of your linked Mac")
+                    .font(.system(size: 14.5, weight: .medium))
+                Text(String(format: "%.1f%%", state.target.localFraction * 100.0))
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(.cyan.opacity(0.16)))
+            }
+
+            HStack(spacing: 12) {
+                keyHint("↑↓", "Nudge")
+                keyHint("←→", state.target.side.label)
+                keyHint("T C B", state.target.anchor.label)
+                keyHint("Click / ⏎", "Apply")
+                keyHint("Esc", "Cancel")
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .modifier(HUDGlassModifier())
+    }
+
+    private func keyHint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.primary.opacity(0.9))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(.white.opacity(0.14))
+                )
+            Text(label)
+        }
+    }
+}
+
+private struct HUDGlassModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: .rect(cornerRadius: 20, style: .continuous))
+        } else {
+            content
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(.white.opacity(0.2), lineWidth: 1)
+                )
+        }
+    }
+}
+
 private final class CrosshairOverlayView: NSView {
+    private let hudState: OverlayHUDState
+    private let hudHostingView: NSHostingView<OverlayHUDView>
+
     var target: AlignmentTarget {
         didSet {
             target.localFraction = min(max(target.localFraction, 0.0), 1.0)
+            hudState.target = target
             needsDisplay = true
         }
     }
@@ -97,7 +175,16 @@ private final class CrosshairOverlayView: NSView {
 
     init(frame: NSRect, target: AlignmentTarget) {
         self.target = target
+        self.hudState = OverlayHUDState(target: target)
+        self.hudHostingView = NSHostingView(rootView: OverlayHUDView(state: hudState))
         super.init(frame: frame)
+
+        hudHostingView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hudHostingView)
+        NSLayoutConstraint.activate([
+            hudHostingView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            hudHostingView.topAnchor.constraint(equalTo: topAnchor, constant: 64)
+        ])
     }
 
     required init?(coder: NSCoder) {
@@ -105,6 +192,11 @@ private final class CrosshairOverlayView: NSView {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    // Ensure mouse clicks anywhere (even over the HUD) go straight to this overlay view.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        self
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -124,7 +216,6 @@ private final class CrosshairOverlayView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         guard bounds.height > 1 else { return }
-        // AppKit y=0 is bottom; top-down fraction=0 is top.
         let fraction = 1.0 - (pt.y / bounds.height)
         target.localFraction = min(max(fraction, 0.0), 1.0)
     }
@@ -184,8 +275,8 @@ private final class CrosshairOverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        // Subtle dim so the physical screen edge stays easy to see.
-        NSColor.black.withAlphaComponent(0.16).setFill()
+        // Subtle vignette dim so the physical display edge remains effortless to read.
+        NSColor.black.withAlphaComponent(0.14).setFill()
         bounds.fill()
 
         let y = bounds.height * (1.0 - target.localFraction)
@@ -193,158 +284,92 @@ private final class CrosshairOverlayView: NSView {
         let edgeX: CGFloat = isRight ? bounds.maxX : bounds.minX
         let inwardDir: CGFloat = isRight ? -1.0 : 1.0
 
-        // Subtle vertical edge highlight strip so you can see the exact bezel boundary.
-        let stripWidth: CGFloat = 4.0
+        // Soft glowing edge accent rail
+        let stripWidth: CGFloat = 3.0
         let stripX = isRight ? bounds.maxX - stripWidth : bounds.minX
-        NSColor.systemCyan.withAlphaComponent(0.35).setFill()
+        NSColor.systemCyan.withAlphaComponent(0.32).setFill()
         NSRect(x: stripX, y: 0, width: stripWidth, height: bounds.height).fill()
 
-        // High-contrast horizontal guide line extending inward from the edge.
-        let guideLength: CGFloat = 240.0
+        // Precision ruler ticks near the crosshair along the active screen edge
+        for offset in stride(from: -120, through: 120, by: 12) {
+            if offset == 0 { continue }
+            let ty = y + CGFloat(offset)
+            if ty < 8 || ty > bounds.maxY - 8 { continue }
+            let isMajor = offset % 36 == 0
+            let distFade = max(0.12, 1.0 - abs(CGFloat(offset)) / 135.0)
+            let tickLen: CGFloat = isMajor ? 14.0 : 7.0
+            let tick = NSBezierPath()
+            tick.move(to: NSPoint(x: edgeX + inwardDir * 5.0, y: ty))
+            tick.line(to: NSPoint(x: edgeX + inwardDir * (5.0 + tickLen), y: ty))
+            tick.lineWidth = isMajor ? 1.75 : 1.0
+            tick.lineCapStyle = .round
+            NSColor.systemCyan.withAlphaComponent(0.65 * distFade).setStroke()
+            tick.stroke()
+        }
+
+        // Luminous horizontal laser line extending inward from the edge
+        let guideLength: CGFloat = 280.0
         let guideStart = NSPoint(x: edgeX, y: y)
         let guideEnd = NSPoint(x: edgeX + inwardDir * guideLength, y: y)
 
-        // Outer dark halo for contrast on bright wallpapers/windows.
-        let shadowPath = NSBezierPath()
-        shadowPath.move(to: guideStart)
-        shadowPath.line(to: guideEnd)
-        shadowPath.lineWidth = 5.0
-        NSColor.black.withAlphaComponent(0.7).setStroke()
-        shadowPath.stroke()
+        NSGraphicsContext.saveGraphicsState()
+        let glow = NSShadow()
+        glow.shadowColor = NSColor.systemCyan.withAlphaComponent(0.9)
+        glow.shadowBlurRadius = 10
+        glow.shadowOffset = .zero
+        glow.set()
 
-        // Crisp bright laser line.
-        let linePath = NSBezierPath()
-        linePath.move(to: guideStart)
-        linePath.line(to: guideEnd)
-        linePath.lineWidth = 2.0
+        let cyanPath = NSBezierPath()
+        cyanPath.move(to: guideStart)
+        cyanPath.line(to: guideEnd)
+        cyanPath.lineWidth = 4.5
+        cyanPath.lineCapStyle = .round
+        NSColor.systemCyan.withAlphaComponent(0.85).setStroke()
+        cyanPath.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let corePath = NSBezierPath()
+        corePath.move(to: guideStart)
+        corePath.line(to: guideEnd)
+        corePath.lineWidth = 2.0
+        corePath.lineCapStyle = .round
         NSColor.white.setStroke()
-        linePath.stroke()
+        corePath.stroke()
 
-        // Edge crosshair tick right at the physical display edge.
-        let tickRadius: CGFloat = 24.0
-        let tickX = edgeX + inwardDir * 14.0
-
-        let tickShadow = NSBezierPath()
-        tickShadow.move(to: NSPoint(x: tickX, y: y - tickRadius))
-        tickShadow.line(to: NSPoint(x: tickX, y: y + tickRadius))
-        tickShadow.lineWidth = 4.0
-        NSColor.black.withAlphaComponent(0.7).setStroke()
-        tickShadow.stroke()
-
-        let tickPath = NSBezierPath()
-        tickPath.move(to: NSPoint(x: tickX, y: y - tickRadius))
-        tickPath.line(to: NSPoint(x: tickX, y: y + tickRadius))
-        tickPath.lineWidth = 2.0
-        NSColor.systemCyan.setStroke()
-        tickPath.stroke()
-
-        // Glowing target circle near the edge.
-        let circleRadius: CGFloat = 8.0
-        let circleRect = NSRect(
-            x: tickX - circleRadius,
-            y: y - circleRadius,
-            width: circleRadius * 2,
-            height: circleRadius * 2
-        )
+        // Precision circular reticle near the edge
+        let reticleX = edgeX + inwardDir * 20.0
+        let reticleR: CGFloat = 13.0
+        let circleRect = NSRect(x: reticleX - reticleR, y: y - reticleR, width: reticleR * 2, height: reticleR * 2)
         let circle = NSBezierPath(ovalIn: circleRect)
-        NSColor.black.withAlphaComponent(0.65).setFill()
+        NSColor.black.withAlphaComponent(0.58).setFill()
         circle.fill()
         circle.lineWidth = 2.0
         NSColor.systemCyan.setStroke()
         circle.stroke()
 
-        // Edge pointer triangle pointing directly out toward the adjacent Mac.
+        // Vertical reticle arms
+        let armPath = NSBezierPath()
+        armPath.move(to: NSPoint(x: reticleX, y: y + 6))
+        armPath.line(to: NSPoint(x: reticleX, y: y + 24))
+        armPath.move(to: NSPoint(x: reticleX, y: y - 6))
+        armPath.line(to: NSPoint(x: reticleX, y: y - 24))
+        armPath.lineWidth = 2.0
+        armPath.lineCapStyle = .round
+        NSColor.white.withAlphaComponent(0.95).setStroke()
+        armPath.stroke()
+
+        // Center dot
+        let dotRect = NSRect(x: reticleX - 3, y: y - 3, width: 6, height: 6)
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: dotRect).fill()
+
+        // Edge pointer triangle flush with physical bezel
         let arrow = NSBezierPath()
-        let arrowTipX = edgeX
-        let arrowBaseX = edgeX + inwardDir * 10.0
-        arrow.move(to: NSPoint(x: arrowTipX, y: y))
-        arrow.line(to: NSPoint(x: arrowBaseX, y: y + 6.0))
-        arrow.line(to: NSPoint(x: arrowBaseX, y: y - 6.0))
+        arrow.move(to: NSPoint(x: edgeX, y: y))
+        arrow.line(to: NSPoint(x: edgeX + inwardDir * 8.0, y: y + 5.0))
+        arrow.line(to: NSPoint(x: edgeX + inwardDir * 8.0, y: y - 5.0))
         arrow.close()
         NSColor.systemCyan.setFill()
         arrow.fill()
-
-        // Inline label next to the guide line.
-        let pct = String(format: "%.1f%%", target.localFraction * 100.0)
-        let badgeText = "\(target.anchor.label.uppercased()) of linked Mac  ·  \(pct)"
-        drawBadge(text: badgeText, nearEdgeX: edgeX + inwardDir * 44.0, y: y, alignRight: isRight)
-
-        // Centered floating HUD card.
-        drawHUD()
-    }
-
-    private func drawBadge(text: String, nearEdgeX: CGFloat, y: CGFloat, alignRight: Bool) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attrs)
-        let textSize = str.size()
-        let padX: CGFloat = 10
-        let padY: CGFloat = 5
-        let boxW = textSize.width + padX * 2
-        let boxH = textSize.height + padY * 2
-
-        let boxX = alignRight ? (nearEdgeX - boxW) : nearEdgeX
-        var boxY = y + 14.0
-        if boxY + boxH > bounds.maxY - 24.0 {
-            boxY = y - 14.0 - boxH
-        }
-        let rect = NSRect(x: boxX, y: boxY, width: boxW, height: boxH)
-        let bg = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
-        NSColor.black.withAlphaComponent(0.8).setFill()
-        bg.fill()
-        NSColor.white.withAlphaComponent(0.22).setStroke()
-        bg.lineWidth = 1
-        bg.stroke()
-
-        str.draw(at: NSPoint(x: rect.minX + padX, y: rect.minY + padY))
-    }
-
-    private func drawHUD() {
-        let title = "Line up the guide with the \(target.anchor.label.uppercased()) edge of your other Mac"
-        let subtitle = "Move mouse or ↑↓ to nudge (⌥ fine, ⇧ fast)  ·  ←→ switch side (\(target.side.label))  ·  T/C/B anchor  ·  Click or Return to apply  ·  Esc to cancel"
-
-        let titleAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 16, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let subAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .regular),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.78)
-        ]
-
-        let titleStr = NSAttributedString(string: title, attributes: titleAttrs)
-        let subStr = NSAttributedString(string: subtitle, attributes: subAttrs)
-        let titleSize = titleStr.size()
-        let subSize = subStr.size()
-
-        let padX: CGFloat = 22
-        let padY: CGFloat = 14
-        let spacing: CGFloat = 6
-        let boxW = max(titleSize.width, subSize.width) + padX * 2
-        let boxH = titleSize.height + subSize.height + spacing + padY * 2
-
-        let rect = NSRect(
-            x: bounds.midX - boxW / 2,
-            y: bounds.maxY - 120 - boxH,
-            width: boxW,
-            height: boxH
-        )
-        let bg = NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14)
-        NSColor.black.withAlphaComponent(0.82).setFill()
-        bg.fill()
-        NSColor.white.withAlphaComponent(0.18).setStroke()
-        bg.lineWidth = 1
-        bg.stroke()
-
-        titleStr.draw(at: NSPoint(
-            x: rect.midX - titleSize.width / 2,
-            y: rect.maxY - padY - titleSize.height
-        ))
-        subStr.draw(at: NSPoint(
-            x: rect.midX - subSize.width / 2,
-            y: rect.minY + padY
-        ))
     }
 }
