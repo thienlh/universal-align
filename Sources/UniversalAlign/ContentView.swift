@@ -6,7 +6,6 @@ struct ContentView: View {
 
     @State private var scrubFraction: CGFloat? = nil
     @State private var isScrubbing: Bool = false
-    @State private var isHoveringStage: Bool = false
     @State private var hoveredPreset: EdgeSide? = nil
 
     @Namespace private var glassNS
@@ -23,29 +22,33 @@ struct ContentView: View {
         return abs(scrubFraction - baseline) > 0.008
     }
 
+    private var helperExplanation: String {
+        "Line up the crosshair on this Mac with the \(viewModel.anchor.label.lowercased()) edge of your linked Mac on the \(viewModel.side.label.lowercased())."
+    }
+
     var body: some View {
         VStack(spacing: 14) {
-            // Content Layer (Hero Optical Canvas) with floating Liquid Glass controls hovering above it.
-            heroOpticalStage
+            // 1. Clean, pure visualization — shows the two displays and alignment line with zero control clutter.
+            cleanAlignmentPreview
 
-            // Inline native notice only when Accessibility permission is missing (content layer — no glass-on-glass).
+            // 2. Inline native notice when Accessibility permission is needed.
             if !viewModel.isAccessibilityTrusted {
                 accessibilityNotice
-                    .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 0.96)),
-                        removal: .opacity.combined(with: .scale(scale: 0.96))
-                    ))
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
 
-            // Saved layouts strip — lightweight interactive Liquid Glass capsules in a shared container.
+            // 3. Clear, self-explanatory native macOS labeled controls + one-line explanation.
+            labeledControlsSection
+
+            // 4. Quick one-click saved layouts (interactive Liquid Glass capsules).
             if !viewModel.savedBySide.isEmpty {
                 savedLayoutsBar
             }
 
-            // Primary Liquid Glass action dock with fluid morphing between idle, scrub-apply, and applying states.
+            // 5. Morphing Liquid Glass primary action dock.
             actionDock
 
-            // Transient feedback capsule.
+            // 6. Transient status / error feedback.
             statusFeedback
         }
         .padding(.horizontal, 16)
@@ -85,172 +88,157 @@ struct ContentView: View {
             viewModel.refreshTrust(prompt: false)
         }
         .onChange(of: viewModel.side) { _, _ in
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                 scrubFraction = nil
             }
         }
         .onChange(of: viewModel.isApplying) { _, applying in
             if !applying {
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                     scrubFraction = nil
                 }
             }
         }
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: viewModel.side)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: viewModel.anchor)
-        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: hasPendingScrub)
-        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: viewModel.isApplying)
+        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: viewModel.side)
+        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: viewModel.anchor)
+        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: hasPendingScrub)
+        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: viewModel.isApplying)
         .animation(.easeInOut(duration: 0.22), value: viewModel.isAccessibilityTrusted)
         .animation(.easeInOut(duration: 0.22), value: viewModel.statusMessage)
         .animation(.easeInOut(duration: 0.22), value: viewModel.errorMessage)
     }
 
-    // MARK: - Hero Optical Stage (Content Layer + Floating Liquid Glass Control Layer)
+    // MARK: - Clean Display Visualization (Pure Content Layer)
 
-    private var heroOpticalStage: some View {
-        ZStack(alignment: .bottom) {
-            // 1. Underlying Content Layer — rich optical display canvas
-            GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
+    private var cleanAlignmentPreview: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
 
-                let imacW: CGFloat = 140
-                let imacH: CGFloat = 96
-                let mbpW: CGFloat = 100
-                let mbpH: CGFloat = 62
-                let gap: CGFloat = 20
+            let imacW: CGFloat = 136
+            let imacH: CGFloat = 92
+            let mbpW: CGFloat = 96
+            let mbpH: CGFloat = 60
+            let gap: CGFloat = 20
 
-                let totalW = imacW + gap + mbpW
-                let startX = (w - totalW) / 2
-                let imacX = viewModel.side == .right ? startX : (startX + mbpW + gap)
-                let mbpX = viewModel.side == .right ? (imacX + imacW + gap) : startX
+            let totalW = imacW + gap + mbpW
+            let startX = (w - totalW) / 2
+            let imacX = viewModel.side == .right ? startX : (startX + mbpW + gap)
+            let mbpX = viewModel.side == .right ? (imacX + imacW + gap) : startX
 
-                let imacTop: CGFloat = 22
-                let alignY = imacTop + activeFraction * imacH
-                let rawMbpTop = alignY - viewModel.anchor.normalizedOffset * mbpH
-                let mbpTop = min(max(rawMbpTop, 14), h - mbpH - 60)
+            let imacTop: CGFloat = 20
+            let alignY = imacTop + activeFraction * imacH
+            let rawMbpTop = alignY - viewModel.anchor.normalizedOffset * mbpH
+            let mbpTop = min(max(rawMbpTop, 14), h - mbpH - 36)
 
-                let seamX = viewModel.side == .right ? (imacX + imacW + gap / 2) : (mbpX + mbpW + gap / 2)
-                let laserMinX = viewModel.side == .right ? (imacX + 16) : (mbpX + 8)
-                let laserMaxX = viewModel.side == .right ? (mbpX + mbpW - 8) : (imacX + imacW - 16)
+            let seamX = viewModel.side == .right ? (imacX + imacW + gap / 2) : (mbpX + mbpW + gap / 2)
+            let laserMinX = viewModel.side == .right ? (imacX + 16) : (mbpX + 8)
+            let laserMaxX = viewModel.side == .right ? (mbpX + mbpW - 8) : (imacX + imacW - 16)
 
-                ZStack(alignment: .topLeading) {
-                    // Ambient cyan illumination peeking through the floating glass controls below
-                    RadialGradient(
-                        colors: [
-                            Color.cyan.opacity(isScrubbing ? 0.28 : 0.18),
-                            Color.blue.opacity(0.06),
-                            Color.clear
-                        ],
-                        center: UnitPoint(x: seamX / max(w, 1), y: alignY / max(h, 1)),
-                        startRadius: 6,
-                        endRadius: 190
-                    )
+            ZStack(alignment: .topLeading) {
+                RadialGradient(
+                    colors: [
+                        Color.cyan.opacity(isScrubbing ? 0.26 : 0.16),
+                        Color.blue.opacity(0.05),
+                        Color.clear
+                    ],
+                    center: UnitPoint(x: seamX / max(w, 1), y: alignY / max(h, 1)),
+                    startRadius: 6,
+                    endRadius: 180
+                )
+                .allowsHitTesting(false)
+
+                StageDotGrid()
+                    .opacity(0.55)
                     .allowsHitTesting(false)
 
-                    StageDotGrid()
-                        .opacity(0.65)
-                        .allowsHitTesting(false)
-
-                    // Local iMac miniature
+                // Local Mac miniature + subtle label
+                VStack(spacing: 5) {
                     MiniIMacView(edgeOnRight: viewModel.side == .right)
                         .frame(width: imacW, height: imacH + 14)
-                        .position(x: imacX + imacW / 2, y: imacTop + (imacH + 14) / 2)
-                        .allowsHitTesting(false)
+                    Text("This Mac")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                .position(x: imacX + imacW / 2, y: imacTop + (imacH + 14) / 2 + 8)
+                .allowsHitTesting(false)
 
-                    // Linked MacBook miniature (subtle scale lift while scrubbing)
+                // Linked Mac miniature + subtle label
+                VStack(spacing: 5) {
                     MiniMacBookView(isHighlighted: isScrubbing)
                         .frame(width: mbpW + 10, height: mbpH + 9)
-                        .position(x: mbpX + mbpW / 2, y: mbpTop + (mbpH + 9) / 2)
                         .scaleEffect(isScrubbing ? 1.03 : 1.0)
-                        .allowsHitTesting(false)
-
-                    // Luminous horizontal alignment laser
-                    Path { path in
-                        path.move(to: CGPoint(x: laserMinX, y: alignY))
-                        path.addLine(to: CGPoint(x: laserMaxX, y: alignY))
-                    }
-                    .stroke(Color.cyan.opacity(isScrubbing ? 1.0 : 0.88), style: StrokeStyle(lineWidth: isScrubbing ? 5 : 4, lineCap: .round))
-                    .blur(radius: isScrubbing ? 5 : 3.5)
-                    .allowsHitTesting(false)
-
-                    Path { path in
-                        path.move(to: CGPoint(x: laserMinX, y: alignY))
-                        path.addLine(to: CGPoint(x: laserMaxX, y: alignY))
-                    }
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                    .allowsHitTesting(false)
-
-                    // Precision crosshair reticle at the seam
-                    ZStack {
-                        Circle()
-                            .fill(Color(red: 0.04, green: 0.08, blue: 0.15).opacity(0.9))
-                            .frame(width: 20, height: 20)
-                        Circle()
-                            .stroke(Color.cyan, lineWidth: 1.8)
-                            .frame(width: 20, height: 20)
-                            .shadow(color: .cyan.opacity(0.95), radius: isScrubbing ? 8 : 5)
-                        Rectangle()
-                            .fill(Color.white)
-                            .frame(width: 1.5, height: 26)
-                            .mask {
-                                VStack(spacing: 10) {
-                                    Rectangle().frame(height: 8)
-                                    Rectangle().frame(height: 8)
-                                }
-                            }
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: 4.5, height: 4.5)
-                    }
-                    .scaleEffect(isScrubbing ? 1.15 : 1.0)
-                    .position(x: seamX, y: alignY)
-                    .allowsHitTesting(false)
-
-                    // Subtle hover hint at top-right of canvas
-                    if isHoveringStage || isScrubbing {
-                        Text(isScrubbing ? "Release to preview · \(Int(round(activeFraction * 100)))%" : "Drag vertically to adjust")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.72))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(.white.opacity(0.1)))
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.top, 10)
-                            .padding(.trailing, 10)
-                            .transition(.opacity)
-                            .allowsHitTesting(false)
-                    }
+                    Text("Linked Mac")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
                 }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 2)
-                        .onChanged { value in
-                            if !isScrubbing {
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
-                                    isScrubbing = true
-                                }
-                            }
-                            let f = (value.location.y - imacTop) / imacH
-                            scrubFraction = min(max(f, 0.0), 1.0)
-                        }
-                        .onEnded { _ in
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                isScrubbing = false
-                            }
-                        }
-                )
-            }
-            .frame(height: 212)
+                .position(x: mbpX + mbpW / 2, y: mbpTop + (mbpH + 9) / 2 + 8)
+                .allowsHitTesting(false)
 
-            // 2. Floating Liquid Glass Control Layer hovering directly OVER the optical canvas
-            // (Per Apple HIG: Liquid Glass floats above content so the canvas refracts through it.)
-            floatingStageGlassBar
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                // Luminous horizontal alignment guide
+                Path { path in
+                    path.move(to: CGPoint(x: laserMinX, y: alignY))
+                    path.addLine(to: CGPoint(x: laserMaxX, y: alignY))
+                }
+                .stroke(Color.cyan.opacity(isScrubbing ? 1.0 : 0.85), style: StrokeStyle(lineWidth: isScrubbing ? 5 : 3.5, lineCap: .round))
+                .blur(radius: isScrubbing ? 5 : 3.5)
+                .allowsHitTesting(false)
+
+                Path { path in
+                    path.move(to: CGPoint(x: laserMinX, y: alignY))
+                    path.addLine(to: CGPoint(x: laserMaxX, y: alignY))
+                }
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+                .allowsHitTesting(false)
+
+                // Precision crosshair reticle at the seam
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.04, green: 0.08, blue: 0.15).opacity(0.9))
+                        .frame(width: 19, height: 19)
+                    Circle()
+                        .stroke(Color.cyan, lineWidth: 1.8)
+                        .frame(width: 19, height: 19)
+                        .shadow(color: .cyan.opacity(0.9), radius: isScrubbing ? 8 : 5)
+                    Rectangle()
+                        .fill(Color.white)
+                        .frame(width: 1.5, height: 25)
+                        .mask {
+                            VStack(spacing: 9) {
+                                Rectangle().frame(height: 8)
+                                Rectangle().frame(height: 8)
+                            }
+                        }
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 4, height: 4)
+                }
+                .scaleEffect(isScrubbing ? 1.15 : 1.0)
+                .position(x: seamX, y: alignY)
+                .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        if !isScrubbing {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
+                                isScrubbing = true
+                            }
+                        }
+                        let f = (value.location.y - imacTop) / imacH
+                        scrubFraction = min(max(f, 0.0), 1.0)
+                    }
+                    .onEnded { _ in
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                            isScrubbing = false
+                        }
+                    }
+            )
         }
+        .frame(height: 158)
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [
@@ -263,7 +251,7 @@ struct ContentView: View {
                 )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
                         colors: [.white.opacity(0.22), .white.opacity(0.06)],
@@ -273,101 +261,65 @@ struct ContentView: View {
                     lineWidth: 1
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.18)) {
-                isHoveringStage = hovering
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .help("Drag vertically to preview alignment height")
+    }
+
+    // MARK: - Clear Labeled Controls (Native macOS Content Layer — zero ambiguity)
+
+    private var labeledControlsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 10) {
+                HStack {
+                    Text("Linked Mac is on")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("Linked Mac is on", selection: $viewModel.side) {
+                        ForEach(EdgeSide.allCases) { side in
+                            Text(side.label).tag(side)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+
+                Divider()
+
+                HStack {
+                    Text("Align crosshair to")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("Align crosshair to", selection: $viewModel.anchor) {
+                        ForEach(RemoteAnchor.allCases) { anchor in
+                            Text(anchor.label).tag(anchor)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.75)
+            )
+
+            Text(helperExplanation)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 2)
         }
     }
 
-    /// Floating Liquid Glass control cluster over the dark optical canvas,
-    /// using GlassEffectContainer + glassEffectID for authentic liquid refraction and morphing.
-    private var floatingStageGlassBar: some View {
-        glassContainer(spacing: 10) {
-            HStack(spacing: 8) {
-                // Side toggle pill (Left / Right) floating in Liquid Glass
-                HStack(spacing: 2) {
-                    ForEach(EdgeSide.allCases) { side in
-                        let selected = viewModel.side == side
-                        Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                viewModel.side = side
-                            }
-                        } label: {
-                            Image(systemName: side == .left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(selected ? .white : .white.opacity(0.55))
-                                .frame(width: 28, height: 24)
-                                .background {
-                                    if selected {
-                                        Capsule()
-                                            .fill(Color.white.opacity(0.22))
-                                            .matchedGeometryEffect(id: "sidePill", in: glassNS)
-                                    }
-                                }
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .help(side.descriptionText)
-                    }
-                }
-                .padding(3)
-                .modifier(StageGlassPill(interactive: true, id: "sideGroup", namespace: glassNS))
-
-                Spacer(minLength: 4)
-
-                // Edge anchor switcher pill (Top / Center / Bottom) floating in Liquid Glass
-                HStack(spacing: 2) {
-                    ForEach(RemoteAnchor.allCases) { anchor in
-                        let selected = viewModel.anchor == anchor
-                        Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                viewModel.anchor = anchor
-                            }
-                        } label: {
-                            Text(anchor.label)
-                                .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? .white : .white.opacity(0.6))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background {
-                                    if selected {
-                                        Capsule()
-                                            .fill(Color.white.opacity(0.22))
-                                            .matchedGeometryEffect(id: "anchorPill", in: glassNS)
-                                    }
-                                }
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .modifier(StageGlassPill(interactive: true, id: "anchorGroup", namespace: glassNS))
-
-                // Morphing reset droplet appears only when the user scrubbed manually
-                if hasPendingScrub {
-                    Button {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                            scrubFraction = nil
-                        }
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Reset preview")
-                    .modifier(StageGlassPill(interactive: true, id: "resetScrub", namespace: glassNS, morph: true))
-                }
-            }
-        }
-        .environment(\.colorScheme, .dark)
-    }
-
-    // MARK: - Accessibility Notice (Content Layer — clean native callout, no glass-on-glass)
+    // MARK: - Accessibility Notice
 
     private var accessibilityNotice: some View {
         HStack(spacing: 10) {
@@ -379,9 +331,10 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Accessibility Required")
                     .font(.system(size: 12, weight: .semibold))
-                Text("Allow once to position displays in System Settings.")
+                Text("Allow once to adjust Displays → Arrange.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)
@@ -414,7 +367,7 @@ struct ContentView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("Click to apply")
+                Text("Click to re-apply")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.tertiary)
             }
@@ -435,7 +388,7 @@ struct ContentView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text("Mac on \(side.label)")
                                             .font(.system(size: 11.5, weight: .semibold))
-                                        Text("\(saved.anchor.label) · \(Int(round(saved.localFraction * 100)))%")
+                                        Text("\(saved.anchor.label) edge · \(Int(round(saved.localFraction * 100)))%")
                                             .font(.system(size: 10.5, design: .monospaced))
                                             .foregroundStyle(.secondary)
                                     }
@@ -447,10 +400,10 @@ struct ContentView: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .contentShape(Capsule())
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             .buttonStyle(.plain)
-                            .modifier(InteractiveGlassCapsule(id: "preset-\(side.rawValue)", namespace: glassNS))
+                            .modifier(InteractiveGlassCard(id: "preset-\(side.rawValue)", namespace: glassNS))
                             .onHover { hovering in
                                 withAnimation(.easeInOut(duration: 0.15)) {
                                     hoveredPreset = hovering ? side : nil
@@ -469,7 +422,6 @@ struct ContentView: View {
     private var actionDock: some View {
         glassContainer(spacing: 10) {
             HStack(spacing: 10) {
-                // Hero Align with Crosshair button — uses native system accent color for macOS harmony
                 Button {
                     viewModel.startAlignment()
                 } label: {
@@ -492,7 +444,6 @@ struct ContentView: View {
                 .disabled(viewModel.isApplying)
                 .keyboardShortcut(.return, modifiers: [])
 
-                // Fluidly morphs out when the user scrubs the preview directly
                 if hasPendingScrub, let scrubbed = scrubFraction {
                     Button {
                         viewModel.applyPreview(fraction: scrubbed)
@@ -510,12 +461,26 @@ struct ContentView: View {
                     .modifier(LiquidActionButton(prominent: true, id: "applyScrub", namespace: actionNS, morph: true))
                     .controlSize(.large)
                     .disabled(viewModel.isApplying)
+
+                    Button {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                            scrubFraction = nil
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 4)
+                    }
+                    .help("Reset preview")
+                    .modifier(LiquidActionButton(prominent: false, id: "resetScrub", namespace: actionNS, morph: true))
+                    .controlSize(.large)
                 }
             }
         }
     }
 
-    // MARK: - Status Feedback (Clean Content-Layer Notice)
+    // MARK: - Status Feedback
 
     @ViewBuilder
     private var statusFeedback: some View {
@@ -578,32 +543,7 @@ private struct CleanToolbarBackground: ViewModifier {
     }
 }
 
-private struct StageGlassPill: ViewModifier {
-    var interactive: Bool
-    var id: String
-    var namespace: Namespace.ID
-    var morph: Bool = false
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            let glass: Glass = interactive ? .regular.interactive() : .regular
-            let styled = content
-                .glassEffect(glass, in: .capsule)
-                .glassEffectID(id, in: namespace)
-            if morph {
-                styled.glassEffectTransition(.matchedGeometry)
-            } else {
-                styled
-            }
-        } else {
-            content
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.75))
-        }
-    }
-}
-
-private struct InteractiveGlassCapsule: ViewModifier {
+private struct InteractiveGlassCard: ViewModifier {
     var id: String
     var namespace: Namespace.ID
 
